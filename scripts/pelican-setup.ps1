@@ -542,6 +542,9 @@ function Page1 {
     $log.Visibility = 'Collapsed'
     $go = New-Button $(if (Test-Path $exe) { 'Build again (after an update)' } else { 'Build Pelican' }) {
         if (-not $m.Cargo) { [Windows.MessageBox]::Show('Rust is not installed (see System check).', 'Pelican'); return }
+        # (Locals for the closures made below: a closure keeps only the variables of the scope it is made in, and a
+        # button is not yet in its variable while its handler is made: it is $this.)
+        $go = $this; $bar = $bar; $log = $log; $status = $status
         $go.IsEnabled = $false; $bar.Visibility = 'Visible'; $log.Visibility = 'Visible'; $log.Clear(); $ui.Next.IsEnabled = $false
         $status.Text = 'Building Pelican... (5-10 minutes the first time)'; $status.Foreground = $amber
         $crates = 0
@@ -570,6 +573,7 @@ function Page1 {
         $have
     }.GetNewClosure()
     $getDlss = New-Button 'Get DLSS files' {
+        $getDlss = $this; $go = $go; $bar = $bar; $log = $log; $showDlss = $showDlss; $dlssStatus = $dlssStatus
         $getDlss.IsEnabled = $false; $go.IsEnabled = $false; $ui.Next.IsEnabled = $false
         $bar.Visibility = 'Visible'; $log.Visibility = 'Visible'
         $dlssStatus.Text = 'Fetching the DLSS files from NVIDIA...'; $dlssStatus.Foreground = $amber
@@ -591,7 +595,7 @@ function Page1 {
     $updStack = [Windows.Controls.StackPanel]::new()
     $updTitle = New-Text 'Checking for updates...' 15 $dim 'SemiBold' '0,0,0,4'
     $updText = New-Text '' 13 $dim 'Normal' '0,0,0,6'
-    $updBtn = New-Button 'Update Pelican' { Start-PelicanUpdate $updTitle $updText $updBtn $go $bar $log }.GetNewClosure() $true
+    $updBtn = New-Button 'Update Pelican' { Start-PelicanUpdate $updTitle $updText $this $go $bar $log }.GetNewClosure() $true
     $updBtn.Visibility = 'Collapsed'
     [void]$updStack.Children.Add($updTitle); [void]$updStack.Children.Add($updText); [void]$updStack.Children.Add((New-Row @($updBtn) '0,4,0,0'))
     $updPanel.Child = $updStack
@@ -692,6 +696,11 @@ function Page5 {
     }.GetNewClosure()
     $p.Button = New-Button 'Start precompiling' {
         if (-not (Test-Path $exe)) { [Windows.MessageBox]::Show('Build Pelican first (Install).', 'Pelican'); return }
+        $p = $p; $update = $update
+        if (Get-Process victory -ErrorAction SilentlyContinue) {
+            [Windows.MessageBox]::Show('The game or another precompile is running. Close it (or let it finish), then start precompiling.', 'Pelican') | Out-Null
+            return
+        }
         if (-not ($state.GameDir -and (Test-Path -LiteralPath (Join-Path $state.GameDir 'game_scarlett_master.exe')))) { [Windows.MessageBox]::Show('Choose the game folder first.', 'Pelican'); return }
         $p.Button.IsEnabled = $false; $ui.Next.IsEnabled = $false; $ui.Back.IsEnabled = $false
         $p.Began = Get-Date; $p.Step = 1; $p.Done = 0; $p.Total = $knownShaders
@@ -788,5 +797,20 @@ function Page6 {
 $ui.Back.Add_Click({ if ($current -gt 0) { Show-Page ($current - 1) } })
 $ui.Next.Add_Click({ if ($current -lt $pages.Count - 1) { Show-Page ($current + 1) } else { $win.Close() } })
 $win.Add_Closing({ Stop-Job2 })
+# An error in a button's work is logged and shown; the window stays (an error in a handler ended the process before).
+$errorLog = Join-Path $home_ 'logs\pelican-setup-errors.log'
+$win.Dispatcher.Add_UnhandledException({
+    param($sender, $e)
+    $e.Handled = $true
+    $err = $e.Exception
+    while ($err.InnerException) { $err = $err.InnerException }
+    $where = if ($err -is [Management.Automation.RuntimeException] -and $err.ErrorRecord.InvocationInfo) { ' (line ' + $err.ErrorRecord.InvocationInfo.ScriptLineNumber + ')' } else { '' }
+    try {
+        New-Item -ItemType Directory -Force (Split-Path $errorLog) | Out-Null
+        Add-Content -LiteralPath $errorLog -Value ('{0:yyyy-MM-dd HH:mm:ss} page {1}: {2}{3}' -f (Get-Date), ($current + 1), $err.Message, $where)
+    } catch { }
+    [Windows.MessageBox]::Show("Something went wrong: $($err.Message)$where`n`nThe setup stays open. Details: $errorLog", 'Pelican Setup') | Out-Null
+    $ui.Next.IsEnabled = $true; $ui.Back.IsEnabled = $true
+})
 Show-Page 0
 [void]$win.ShowDialog()
