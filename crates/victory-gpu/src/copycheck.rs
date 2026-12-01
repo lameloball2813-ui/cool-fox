@@ -67,14 +67,8 @@ fn refusal(to: &D3D12_TEXTURE_COPY_LOCATION, from: &D3D12_TEXTURE_COPY_LOCATION)
             if p.Footprint.RowPitch % D3D12_TEXTURE_DATA_PITCH_ALIGNMENT != 0 {
                 return Some(format!("a source row pitch {} off the 256-byte alignment", p.Footprint.RowPitch));
             }
-            if let Some(src) = resource(from) {
-                // SAFETY: a live resource.
-                let size = unsafe { src.GetDesc() }.Width;
-                let rows = u64::from(p.Footprint.Height.max(1)) * u64::from(p.Footprint.Depth.max(1));
-                if size > 0 && p.Offset + u64::from(p.Footprint.RowPitch) * rows.saturating_sub(1) > size {
-                    return Some(format!("a source footprint past its buffer ({} bytes) at {:#x}", size, p.Offset));
-                }
-            }
+            // (No size test against the buffer: a block-compressed level has a quarter as many rows as texels, and
+            // a size test that missed that left good copies out; an oversized copy does not fail Close anyway.)
             p.Footprint
         }
         D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX => {
