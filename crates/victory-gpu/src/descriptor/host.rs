@@ -553,7 +553,7 @@ fn make_neutral(kind: Neutral) -> Option<ID3D12Resource> {
                 Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
                 Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: sub },
             };
-            list.CopyTextureRegion(&to, 0, 0, 0, &source, None);
+            crate::copycheck::copy(&list, &to, &source, "slot view copy");
         }
         list.Close().ok()?;
         let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).ok()?;

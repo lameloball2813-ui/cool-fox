@@ -1,0 +1,125 @@
+//! Texture copies checked before they are recorded (Pelican).
+//!
+//! A `CopyTextureRegion` that D3D12 refuses (a subresource the texture does not have, a footprint larger than the
+//! level it goes into, an offset or row pitch off its alignment) is not refused at the call: the list remembers it,
+//! and `Close` fails with E_INVALIDARG ("a host command list did not close"), which ends the game. Upstream fixed
+//! several such copies one by one (twins' levels, held copies' edges); on a 6-core PC with the texture pass given
+//! more time a frame (`VICTORY_TEXSPK_PASS_MS=16`) about 4 runs in 10 ended so within minutes, and about 1 in 20
+//! without it. [`copy`] records a copy only when it fits, and says once per place and kind which one did not:
+//! a texture level left as it was for a moment, instead of the game ended.
+//! `VICTORY_COPY_CHECK=0` records every copy as before.
+use std::sync::atomic::{AtomicU64, Ordering};
+use windows::Win32::Graphics::Direct3D12::*;
+
+fn on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_COPY_CHECK").is_none_or(|v| v != "0"))
+}
+
+/// Copies left out since the start, and copies checked.
+static LEFT_OUT: AtomicU64 = AtomicU64::new(0);
+static CHECKED: AtomicU64 = AtomicU64::new(0);
+
+/// The layout D3D12 gives subresource `sub` of `res`: its footprint, or None when the texture has no such
+/// subresource (the total comes back as u64::MAX).
+fn layout(res: &ID3D12Resource, sub: u32) -> Option<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> {
+    let host = crate::host::host()?;
+    // SAFETY: a live resource; plain queries into locals.
+    let desc = unsafe { res.GetDesc() };
+    if desc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER {
+        return None;
+    }
+    let mut fp = D3D12_PLACED_SUBRESOURCE_FOOTPRINT::default();
+    let mut total = 0u64;
+    // SAFETY: as above.
+    unsafe { host.device.GetCopyableFootprints(&desc, sub, 1, 0, Some(&mut fp), None, None, Some(&mut total)) };
+    (total != u64::MAX).then_some(fp)
+}
+
+fn resource(loc: &D3D12_TEXTURE_COPY_LOCATION) -> Option<&ID3D12Resource> {
+    loc.pResource.as_ref()
+}
+
+/// Why `from` cannot be copied whole into `to` at (0, 0, 0), or None when it can (or cannot be told).
+fn refusal(to: &D3D12_TEXTURE_COPY_LOCATION, from: &D3D12_TEXTURE_COPY_LOCATION) -> Option<String> {
+    if to.Type != D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX {
+        return None;
+    }
+    let dest_res = resource(to)?;
+    // SAFETY: the union member the type names.
+    let sub = unsafe { to.Anonymous.SubresourceIndex };
+    let Some(dest) = layout(dest_res, sub) else {
+        // SAFETY: a live resource.
+        let d = unsafe { dest_res.GetDesc() };
+        return Some(format!(
+            "subresource {sub} of a {}x{}x{} texture with {} levels (format {}) that has no such subresource",
+            d.Width, d.Height, d.DepthOrArraySize, d.MipLevels, d.Format.0
+        ));
+    };
+    let d = dest.Footprint;
+    let s = match from.Type {
+        D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT => {
+            // SAFETY: the union member the type names.
+            let p = unsafe { from.Anonymous.PlacedFootprint };
+            if p.Offset % u64::from(D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT) != 0 {
+                return Some(format!("a source offset {:#x} off the 512-byte alignment", p.Offset));
+            }
+            if p.Footprint.RowPitch % D3D12_TEXTURE_DATA_PITCH_ALIGNMENT != 0 {
+                return Some(format!("a source row pitch {} off the 256-byte alignment", p.Footprint.RowPitch));
+            }
+            if let Some(src) = resource(from) {
+                // SAFETY: a live resource.
+                let size = unsafe { src.GetDesc() }.Width;
+                let rows = u64::from(p.Footprint.Height.max(1)) * u64::from(p.Footprint.Depth.max(1));
+                if size > 0 && p.Offset + u64::from(p.Footprint.RowPitch) * rows.saturating_sub(1) > size {
+                    return Some(format!("a source footprint past its buffer ({} bytes) at {:#x}", size, p.Offset));
+                }
+            }
+            p.Footprint
+        }
+        D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX => {
+            let src_res = resource(from)?;
+            // SAFETY: the union member the type names.
+            let ssub = unsafe { from.Anonymous.SubresourceIndex };
+            match layout(src_res, ssub) {
+                Some(l) => l.Footprint,
+                None => return Some(format!("source subresource {ssub} that its texture does not have")),
+            }
+        }
+        _ => return None,
+    };
+    if s.Width > d.Width || s.Height > d.Height || s.Depth > d.Depth {
+        return Some(format!(
+            "{}x{}x{} into subresource {sub} of {}x{}x{} (format {} into {})",
+            s.Width, s.Height, s.Depth, d.Width, d.Height, d.Depth, s.Format.0, d.Format.0
+        ));
+    }
+    None
+}
+
+/// Records `CopyTextureRegion(to, 0, 0, 0, from, None)` into `list` when D3D12 would take it; otherwise leaves it
+/// out and says so (the first five of each `place`, then every thousandth).
+pub(crate) fn copy(
+    list: &ID3D12GraphicsCommandList,
+    to: &D3D12_TEXTURE_COPY_LOCATION,
+    from: &D3D12_TEXTURE_COPY_LOCATION,
+    place: &'static str,
+) {
+    if on() {
+        CHECKED.fetch_add(1, Ordering::Relaxed);
+        if let Some(why) = refusal(to, from) {
+            let n = LEFT_OUT.fetch_add(1, Ordering::Relaxed) + 1;
+            if n <= 5 || n.is_multiple_of(1000) {
+                tracing::warn!(
+                    place,
+                    left_out = n,
+                    checked = CHECKED.load(Ordering::Relaxed),
+                    "a texture copy D3D12 would refuse was left out (it would end the list: 'did not close'): {why}"
+                );
+            }
+            return;
+        }
+    }
+    // SAFETY: an open list; both locations name live resources (the caller's promise, as before).
+    unsafe { list.CopyTextureRegion(to, 0, 0, 0, from, None) };
+}

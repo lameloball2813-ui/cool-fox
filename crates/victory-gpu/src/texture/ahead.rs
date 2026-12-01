@@ -477,7 +477,7 @@ impl Job {
                 },
             };
             // SAFETY: the caller's.
-            unsafe { list.CopyTextureRegion(&to, 0, 0, 0, &from, None) };
+            crate::copycheck::copy(list, &to, &from, "texture ahead");
         }
     }
 }
@@ -654,7 +654,7 @@ mod tests {
         };
         // SAFETY: an open list, live resources; the mapping spans the buffer.
         unsafe {
-            list.list.CopyTextureRegion(&to, 0, 0, 0, &from, None);
+            crate::copycheck::copy(&list.list, &to, &from, "texture ahead: list");
             list.close();
             host.execute(&[&list]);
             let mut data = std::ptr::null_mut();
