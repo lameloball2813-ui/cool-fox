@@ -13,8 +13,8 @@ affiliated with or endorsed by the game's developer or publisher. Licence: GPL-3
 
 ## Getting started
 
-1. Download this repository (Code > Download ZIP, or `git clone`), and unpack it somewhere with 40 GB free.
-2. Double-click **`Pelican Setup.exe`**. The setup window walks you through everything:
+1. Download **Pelican Setup.exe** from the [latest release](https://github.com/lameloball2813-ui/pelican/releases/latest) and run it: it installs Pelican into a folder you choose (40 GB free there), puts Pelican on the desktop and opens the setup. (Or download this repository and run `Pelican Setup.exe` in it.)
+2. The setup window walks you through everything:
    - **System check**: what your PC has, and what is missing (Rust, the C++ build tools, Smart App Control).
    - **Install**: builds Pelican on your PC, then fetches NVIDIA's DLSS and frame generation files from NVIDIA
      directly. Nothing to look for yourself.
