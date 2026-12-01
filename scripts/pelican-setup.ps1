@@ -425,6 +425,28 @@ function Start-PelicanUpdate($title, $text, $btn, $buildBtn, $bar, $log) {
 }
 
 # ---------------------------------------------------------------------------------------------------------------
+# Pelican's measured settings: written to victory-settings.txt (the file the launcher and the F1 menu use) when there
+# is none yet, before the first precompile, so the shaders are made for the settings the game starts with.
+# ---------------------------------------------------------------------------------------------------------------
+function Write-PelicanSettings {
+    $file = Join-Path $repo 'victory-settings.txt'
+    if (Test-Path $file) { return }
+    @(
+        '# Saved by the F1 menu; applied over the play settings at every start (an empty value: unset).',
+        '# Pelican''s settings, measured on a Ryzen 5 5600X / RTX 5060 Ti 16 GB / 16 GB RAM (README):',
+        '# folding on (no GPU hangs), only changed bytes sent up (+2 fps), streaming workers first (sooner pop-in),',
+        '# 80 % of the card for textures, DLSS Balanced with frame generation.',
+        'VICTORY_WAVE_FOLDED=1',
+        'VICTORY_SEND_CHANGED=1',
+        'VICTORY_DSTORAGE_PRIORITY=1',
+        'VICTORY_TEXTURE_ROOM_PERCENT=80',
+        'VICTORY_MENU_DLSS=balanced',
+        'VICTORY_MENU_FG_TYPE=dlss',
+        'VICTORY_MENU_FRAMEGEN=2'
+    ) | Set-Content -LiteralPath $file -Encoding ascii
+}
+
+# ---------------------------------------------------------------------------------------------------------------
 # Saved progress
 # ---------------------------------------------------------------------------------------------------------------
 $state = @{ Built = $false; GameDir = ''; Precompiled = $false }
@@ -671,7 +693,7 @@ function Page4 {
 
 function Page5 {
     $p = $precompile
-    $p.Status = New-Text $(if ($state.Precompiled) { 'Precompiled already. Again after an update of Pelican or of the graphics driver.' } else { 'Not done yet. It takes 8-20 minutes (the processor above all); it can be stopped and goes on where it was.' }) 14 $(if ($state.Precompiled) { $green } else { $null }) 'SemiBold'
+    $p.Status = New-Text $(if ($state.Precompiled) { 'Precompiled already. Again after an update of Pelican or of the graphics driver.' } else { 'Not done yet. It takes 15-30 minutes the first time (the processor above all); it can be stopped and goes on where it was.' }) 14 $(if ($state.Precompiled) { $green } else { $null }) 'SemiBold'
     $p.Bar = New-Bar; $p.Bar.Height = 14; $p.Bar.Maximum = 1000
     $p.Times = New-Text '' 13 $dim
     $p.Log = New-Text '' 12 $dim 'Normal' '0,8,0,0'; $p.Log.FontFamily = 'Consolas'
@@ -682,10 +704,12 @@ function Page5 {
     if (Test-Path $last) { $txt = Get-Content $last -Raw; if ($txt -match 'shaders=(\d+)') { $knownShaders = [int]$Matches[1] } }
     $update = {
         if (-not $p.Began) { return }
+        # The stages' shares of the time on a 6-core PC: shaders 2.5 min, pipelines 5.5, the library 17.
+        $in = if ($p.Total -gt 0) { [math]::Min(1.0, $p.Done / $p.Total) } else { 0 }
         $frac = switch ($p.Step) {
-            1 { if ($p.Total -gt 0) { [math]::Min(1, $p.Done / $p.Total) * 0.45 } else { 0.05 } }
-            2 { 0.45 + $(if ($p.Total -gt 0) { [math]::Min(1, $p.Done / $p.Total) * 0.45 } else { 0 }) }
-            3 { 0.9 + $(if ($p.Total -gt 0) { [math]::Min(1, $p.Done / $p.Total) * 0.1 } else { 0 }) }
+            1 { [math]::Max(0.01, $in * 0.15) }
+            2 { 0.15 + $in * 0.30 }
+            3 { 0.45 + $in * 0.55 }
             default { 0 }
         }
         $p.Bar.Value = [int]($frac * 1000)
@@ -703,7 +727,11 @@ function Page5 {
         }
         if (-not ($state.GameDir -and (Test-Path -LiteralPath (Join-Path $state.GameDir 'game_scarlett_master.exe')))) { [Windows.MessageBox]::Show('Choose the game folder first.', 'Pelican'); return }
         $p.Button.IsEnabled = $false; $ui.Next.IsEnabled = $false; $ui.Back.IsEnabled = $false
+        Write-PelicanSettings
         $p.Began = Get-Date; $p.Step = 1; $p.Done = 0; $p.Total = $knownShaders
+        # The time shown goes on between the preload's lines (one per 1,000 pipelines, about a minute and a half).
+        $p.Tick = [Windows.Threading.DispatcherTimer]::new(); $p.Tick.Interval = [TimeSpan]::FromSeconds(1)
+        $p.Tick.Add_Tick({ & $update }.GetNewClosure()); $p.Tick.Start()
         $p.Status.Text = 'Precompiling... you can leave the PC; the game is not started.'; $p.Status.Foreground = $amber
         $cmd = 'powershell -NoProfile -ExecutionPolicy Bypass -File "{0}" -Mode 1' -f (Join-Path $repo 'scripts\play-gta6-framegen.ps1')
         Start-Job2 $cmd @{ VICTORY_PRELOAD_ONLY = '1' } {
@@ -713,8 +741,10 @@ function Page5 {
                 '^(\d+) shaders in the cache, (\d+) do not translate' { $p.Done = [int]$Matches[1]; $p.Total = [int]$Matches[1]; break }
                 '^(\d+) shaders in the cache, file (\d+) of (\d+) \((\d+) %' { $p.Done = [int]$Matches[1]; if ($p.Total -lt $p.Done) { $p.Total = [int]($p.Done / [math]::Max(0.01, [int]$Matches[4] / 100.0)) }; break }
                 '^(\d+) shaders in the cache, \d+ s$' { $p.Done = [int]$Matches[1]; if ($p.Total -lt $p.Done) { $p.Total = $p.Done }; break }
-                '^\d+ pipelines known, .*; (\d+) to make' { $p.Step = 2; $p.Done = 0; $p.Total = [int]$Matches[1]; break }
+                '^Pipeline warm-up' { $p.Step = 2; $p.Done = 0; $p.Total = 0; break }
+                '^\d+ pipelines known, (\d+) to (make|warm)' { $p.Step = 2; $p.Done = 0; $p.Total = [int]$Matches[1]; break }
                 '^(\d+) of (\d+), \d+ s$' { $p.Done = [int]$Matches[1]; $p.Total = [int]$Matches[2]; break }
+                '^(\d+) made in \d+ s' { if ($p.Step -eq 2) { $p.Done = $p.Total }; break }
                 '^into the pipeline library: (\d+) pipelines' { $p.Step = 3; $p.Done = 0; $p.Total = [int]$Matches[1]; break }
                 '^(\d+) of (\d+) in the library, ' { $p.Done = [int]$Matches[1]; $p.Total = [int]$Matches[2]; break }
                 '^(\d+) of (\d+) in the pipeline library in' { $p.Step = 3; $p.Done = $p.Total; break }
@@ -723,6 +753,7 @@ function Page5 {
             & $update
         }.GetNewClosure() {
             param($code)
+            if ($p.Tick) { $p.Tick.Stop() }
             $p.Button.IsEnabled = $true; $ui.Next.IsEnabled = $true; $ui.Back.IsEnabled = $true
             $mins = ((Get-Date) - $p.Began).TotalMinutes
             if ($code -eq 0) {
