@@ -423,7 +423,12 @@ try {
                 -StateFile (Join-Path $env:LOCALAPPDATA 'victory\preload-last.txt')
         }
         # (Split-Path -LiteralPath with -Parent: no such parameter set in Windows PowerShell 5.1.)
-        & $victory preload ([IO.Path]::GetDirectoryName($Exe)) 2>&1 | ForEach-Object {
+        # Pelican's setup (VICTORY_PRELOAD_ONLY) builds every pipeline the title is known to make (--all), not only
+        # those earlier runs used: a cutscene or area seen for the first time made its own while playing (1,674 in
+        # one session after a fresh install, frames of 0.5-1 s).
+        $preloadArgs = @('preload', [IO.Path]::GetDirectoryName($Exe))
+        if ($preloadOnly) { $preloadArgs += '--all' }
+        & $victory @preloadArgs 2>&1 | ForEach-Object {
             $line = "$_"; $writer.WriteLine("# preload: $line"); Update-PreloadWindow $preloadWindow $line; $line
         }
         $code = $LASTEXITCODE
