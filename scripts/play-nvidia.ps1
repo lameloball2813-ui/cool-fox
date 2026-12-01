@@ -93,6 +93,22 @@ $clearShaders = $env:VICTORY_CLEAR_SHADERS -eq '1'
 # switches go over the settings below. An empty value unsets a switch.
 $homeDir = if ($env:VICTORY_HOME) { $env:VICTORY_HOME } else { Join-Path $env:LOCALAPPDATA 'victory' }
 $menuDir = if ($env:VICTORY_HOME) { $homeDir } else { $repo }
+# Pelican: the game saves are copied to save-backups\<date> under the home folder before every start (the last
+# 10 are kept), so a crash while the game writes a save cannot cost the progress. VICTORY_SAVE_BACKUP=0: not.
+if (-not $preloadOnly -and $env:VICTORY_SAVE_BACKUP -ne '0') {
+    try {
+        $saveDir = Join-Path $homeDir 'data\7952987A\saves'
+        if (Get-ChildItem -LiteralPath $saveDir -Recurse -File -ErrorAction Stop | Select-Object -First 1) {
+            $backups = Join-Path $homeDir 'save-backups'
+            $to = Join-Path $backups (Get-Date -Format 'yyyyMMdd-HHmmss')
+            New-Item -ItemType Directory -Force -Path $to | Out-Null
+            Copy-Item -LiteralPath $saveDir -Destination $to -Recurse -Force -ErrorAction Stop
+            Get-ChildItem -LiteralPath $backups -Directory | Sort-Object Name -Descending | Select-Object -Skip 10 |
+                Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+            Write-Host "Saves backed up to $to"
+        }
+    } catch { Write-Host "Save backup skipped: $($_.Exception.Message)" }
+}
 $menuFile = Join-Path $menuDir 'victory-settings.txt'
 $menu = [ordered]@{}
 if (-not $NoMenu -and (Test-Path -LiteralPath $menuFile)) {

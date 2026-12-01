@@ -11209,14 +11209,44 @@ impl HostList {
             // `VICTORY_LIST_RESCUE=0` ends the game as before.
             static RESCUED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let rescue = std::env::var_os("VICTORY_LIST_RESCUE").is_none_or(|v| v != "0");
+            let mut steps = String::new();
             let again = rescue && {
-                let allocator = self.allocator.lock().unwrap_or_else(|e| e.into_inner());
+                let mut allocator = self.allocator.lock().unwrap_or_else(|e| e.into_inner());
                 // SAFETY: our list, closed (failed) and so resettable; its own allocator.
-                unsafe { self.list.Reset(&allocator.0, None) }.is_ok() && unsafe { self.list.Close() }.is_ok()
+                let mut reset = unsafe { self.list.Reset(&allocator.0, None) };
+                if let Err(r) = &reset {
+                    steps.push_str(&format!("; reset with its allocator: {r}"));
+                    // A new allocator: the old one is kept alive (work sent before may still use its memory).
+                    // SAFETY: plain queries and a new object.
+                    let kind = unsafe { self.list.GetType() };
+                    let made: windows::core::Result<ID3D12CommandAllocator> = match host() {
+                        Some(h) => unsafe { h.device.CreateCommandAllocator(kind) },
+                        None => Err(windows::core::Error::from(windows::Win32::Foundation::E_FAIL)),
+                    };
+                    match made {
+                        Ok(fresh) => {
+                            // SAFETY: as above; the fresh allocator is empty.
+                            reset = unsafe { self.list.Reset(&fresh, None) };
+                            if let Err(r) = &reset {
+                                steps.push_str(&format!("; reset with a new allocator: {r}"));
+                            }
+                            std::mem::forget(std::mem::replace(&mut allocator.0, fresh));
+                        }
+                        Err(m) => steps.push_str(&format!("; no new allocator: {m}")),
+                    }
+                }
+                reset.is_ok() && match unsafe { self.list.Close() } {
+                    Ok(()) => true,
+                    Err(c) => {
+                        steps.push_str(&format!("; the empty list did not close either: {c}"));
+                        false
+                    }
+                }
             };
             if !again {
                 fail(format_args!(
-                    "a host command list did not close ({e}): a command recorded into it was invalid"
+                    "a host command list did not close ({e}): a command recorded into it was invalid (rescue{})",
+                    if rescue { steps.as_str() } else { ": off" }
                 ));
             }
             let n = RESCUED.fetch_add(1, Ordering::Relaxed) + 1;

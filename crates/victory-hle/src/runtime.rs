@@ -361,7 +361,34 @@ pub fn use_console_timers() {
         timeBeginPeriod(1);
     }
     ahead_of_other_programs();
+    keep_in_memory();
     victory_gpu::place_process();
+}
+
+/// Pelican: `VICTORY_WS_MIN_MB`: the least of this process Windows keeps in memory (a hard minimum of its
+/// working set). On a 16 GB PC the game commits 25-28 GB in the open world and Windows trimmed it down to 2-7 GB in
+/// memory with about 12 GB to give, so copies and the title faulted from the page file every frame (3-11 fps).
+/// Unset or 0: Windows' choice, as before. Too much for the PC: halved until Windows takes it.
+#[cfg(windows)]
+fn keep_in_memory() {
+    use windows_sys::Win32::System::Memory::{QUOTA_LIMITS_HARDWS_MAX_DISABLE, QUOTA_LIMITS_HARDWS_MIN_ENABLE, SetProcessWorkingSetSizeEx};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    let Some(mut mb) = std::env::var("VICTORY_WS_MIN_MB").ok().and_then(|v| v.trim().parse::<usize>().ok()) else {
+        return;
+    };
+    while mb >= 1024 {
+        let min = mb << 20;
+        // SAFETY: this process's pseudo handle and plain sizes.
+        let ok = unsafe {
+            SetProcessWorkingSetSizeEx(GetCurrentProcess(), min, min + (64usize << 30), QUOTA_LIMITS_HARDWS_MIN_ENABLE | QUOTA_LIMITS_HARDWS_MAX_DISABLE)
+        } != 0;
+        if ok {
+            tracing::info!(mb, "this process is kept in memory down to a working set of this many MB (VICTORY_WS_MIN_MB)");
+            return;
+        }
+        tracing::warn!(mb, error = %std::io::Error::last_os_error(), "Windows refused this working set minimum; trying half (VICTORY_WS_MIN_MB)");
+        mb /= 2;
+    }
 }
 
 /// The title's streaming thread runs below normal priority (on the console

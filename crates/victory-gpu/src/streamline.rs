@@ -2896,10 +2896,11 @@ const FG_AWAITING_SAMPLE: u64 = u64::MAX - 1;
 static FG_PER: AtomicU64 = AtomicU64::new(FG_DISABLED);
 
 fn framegen_wanted() -> u32 {
-    match FG_WANTED.load(Relaxed) {
+    let n = match FG_WANTED.load(Relaxed) {
         u32::MAX => framegen_times(),
         n => n,
-    }
+    };
+    if n != 0 && crate::idlefg::idle() { crate::idlefg::times() } else { n }
 }
 
 /// Whether frame generation can be switched and changed while the title runs: it was planned

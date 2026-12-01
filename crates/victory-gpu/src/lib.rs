@@ -34,6 +34,7 @@ pub mod screenshot;
 mod compose;
 pub mod console;
 mod copycheck;
+mod idlefg;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod copystat;
 
