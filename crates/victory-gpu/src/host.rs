@@ -11204,9 +11204,28 @@ impl HostList {
         }
         // SAFETY: our list.
         if let Err(e) = unsafe { self.list.Close() } {
-            fail(format_args!(
-                "a host command list did not close ({e}): a command recorded into it was invalid"
-            ));
+            // Pelican: one invalid command no longer ends the game. The list is reset and closed empty, so the
+            // submission that follows runs nothing: one list's work (a frame's part at most) is lost instead.
+            // `VICTORY_LIST_RESCUE=0` ends the game as before.
+            static RESCUED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let rescue = std::env::var_os("VICTORY_LIST_RESCUE").is_none_or(|v| v != "0");
+            let again = rescue && {
+                let allocator = self.allocator.lock().unwrap_or_else(|e| e.into_inner());
+                // SAFETY: our list, closed (failed) and so resettable; its own allocator.
+                unsafe { self.list.Reset(&allocator.0, None) }.is_ok() && unsafe { self.list.Close() }.is_ok()
+            };
+            if !again {
+                fail(format_args!(
+                    "a host command list did not close ({e}): a command recorded into it was invalid"
+                ));
+            }
+            let n = RESCUED.fetch_add(1, Ordering::Relaxed) + 1;
+            if n <= 10 || n.is_multiple_of(100) {
+                tracing::warn!(
+                    rescued = n,
+                    "a host command list did not close ({e}); its work was dropped and the game goes on (VICTORY_LIST_RESCUE=0: ends the game)"
+                );
+            }
         }
     }
 
