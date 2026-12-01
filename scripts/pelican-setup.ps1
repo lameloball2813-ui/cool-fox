@@ -442,7 +442,10 @@ function Write-PelicanSettings {
         'VICTORY_TEXTURE_ROOM_PERCENT=80',
         'VICTORY_MENU_DLSS=balanced',
         'VICTORY_MENU_FG_TYPE=dlss',
-        'VICTORY_MENU_FRAMEGEN=2'
+        'VICTORY_MENU_FRAMEGEN=2',
+        '# Draws go on without a pipeline that is still being made (it shows a moment later) instead of the frame',
+        '# waiting for it: with an empty pipeline list (a first install) the wait held frames 2-6 s (0.2 fps).',
+        'VICTORY_PIPELINE_WAIT_ALL=0'
     ) | Set-Content -LiteralPath $file -Encoding ascii
 }
 
