@@ -320,6 +320,111 @@ function Stop-Job2 {
 }
 
 # ---------------------------------------------------------------------------------------------------------------
+# Updates: Pelican's GitHub repository holds a VERSION file (version=, date=, victory-nvidia=); the one in this folder
+# says what is here. The check runs in the background when the Install step opens; Update downloads Pelican's main
+# branch as a ZIP from GitHub, puts its files over this folder's (keeping the game folder, the settings, the build and
+# NVIDIA's files), then builds again and asks for a new precompile.
+# ---------------------------------------------------------------------------------------------------------------
+$pelicanRepo = 'lameloball2813-ui/pelican'
+$upstreamRepo = 'trustno1-coder/VIctory-NVIDIA'
+function Read-Version([string]$Text) {
+    $v = @{}
+    foreach ($l in ($Text -split "`r?`n")) { if ($l -match '^\s*([a-z-]+)\s*=\s*(.+?)\s*$') { $v[$Matches[1]] = $Matches[2] } }
+    $v
+}
+function Compare-Version([string]$A, [string]$B) {
+    try { return ([version]$A).CompareTo([version]$B) } catch { return [string]::Compare($A, $B) }
+}
+$localVersion = Read-Version $(if (Test-Path (Join-Path $repo 'VERSION')) { Get-Content (Join-Path $repo 'VERSION') -Raw } else { '' })
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
+function Start-UpdateCheck($title, $text, $btn) {
+    $wc1 = [Net.WebClient]::new(); $wc1.Headers.Add('User-Agent', 'Pelican-Setup')
+    $wc2 = [Net.WebClient]::new(); $wc2.Headers.Add('User-Agent', 'Pelican-Setup')
+    $t1 = $wc1.DownloadStringTaskAsync("https://raw.githubusercontent.com/$pelicanRepo/main/VERSION")
+    $t2 = $wc2.DownloadStringTaskAsync("https://api.github.com/repos/$upstreamRepo/commits/main")
+    $timer = [Windows.Threading.DispatcherTimer]::new(); $timer.Interval = [TimeSpan]::FromMilliseconds(300)
+    $began = Get-Date
+    $timer.Add_Tick({
+        if (-not ($t1.IsCompleted -and $t2.IsCompleted) -and ((Get-Date) - $began).TotalSeconds -lt 15) { return }
+        $timer.Stop()
+        $here = if ($localVersion.version) { $localVersion.version } else { 'unknown' }
+        if (-not $t1.IsCompleted -or $t1.IsFaulted) {
+            $title.Text = "Pelican $here"; $title.Foreground = $dim
+            $text.Text = 'Could not check for updates (no connection to GitHub). Pelican works without it.'
+            return
+        }
+        $remote = Read-Version $t1.Result
+        $newer = $remote.version -and (Compare-Version $remote.version $here) -gt 0
+        if ($newer) {
+            $title.Text = "Update available: Pelican $here  >  $($remote.version)"; $title.Foreground = $amber
+            $text.Text = "Released $($remote.date). Update downloads it from GitHub, keeps your game folder, settings and DLSS files, builds Pelican again and then asks for a new precompile."
+            $btn.Visibility = 'Visible'
+        } else {
+            $title.Text = "Pelican $here is up to date"; $title.Foreground = $green
+            $text.Text = "Based on VIctory-NVIDIA $($localVersion.'victory-nvidia')."
+        }
+        if ($t2.IsCompleted -and -not $t2.IsFaulted -and $localVersion.'victory-nvidia') {
+            $sha = ''
+            if ($t2.Result -match '"sha"\s*:\s*"([0-9a-f]{7,40})"') { $sha = $Matches[1] }
+            if ($sha -and -not $sha.StartsWith($localVersion.'victory-nvidia')) {
+                $text.Text += " TrustNo1's VIctory-NVIDIA has newer changes ($($sha.Substring(0, 8))) that are not in this Pelican yet; a later Pelican update brings them."
+            }
+        }
+    }.GetNewClosure())
+    $timer.Start()
+}
+
+function Start-PelicanUpdate($title, $text, $btn, $buildBtn, $bar, $log) {
+    $btn.IsEnabled = $false; $buildBtn.IsEnabled = $false; $ui.Next.IsEnabled = $false; $ui.Back.IsEnabled = $false
+    $bar.Visibility = 'Visible'; $log.Visibility = 'Visible'
+    $title.Text = 'Downloading the update...'; $title.Foreground = $amber
+    $zip = Join-Path $env:TEMP 'pelican-update.zip'
+    $wc = [Net.WebClient]::new(); $wc.Headers.Add('User-Agent', 'Pelican-Setup')
+    $task = $wc.DownloadFileTaskAsync("https://github.com/$pelicanRepo/archive/refs/heads/main.zip", $zip)
+    $timer = [Windows.Threading.DispatcherTimer]::new(); $timer.Interval = [TimeSpan]::FromMilliseconds(400)
+    $timer.Add_Tick({
+        if (-not $task.IsCompleted) { return }
+        $timer.Stop()
+        try {
+            if ($task.IsFaulted) { throw $task.Exception.InnerException }
+            $title.Text = 'Putting the new files in place...'
+            $unpack = Join-Path $env:TEMP 'pelican-update'
+            if (Test-Path $unpack) { Remove-Item $unpack -Recurse -Force }
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [IO.Compression.ZipFile]::ExtractToDirectory($zip, $unpack)
+            $top = Get-ChildItem $unpack -Directory | Select-Object -First 1
+            # Kept as they are here: the game folder, the F1 settings, the build, NVIDIA's and AMD's files, and the
+            # running starters (they are replaced at the next update of their own folder).
+            $keep = @('game_dir.txt', 'victory-settings.txt', 'target', 'nvidia-sdk', 'amd-sdk', '.git')
+            $copied = 0
+            Get-ChildItem $top.FullName -Recurse -File | ForEach-Object {
+                $rel = $_.FullName.Substring($top.FullName.Length + 1)
+                if ($keep | Where-Object { $rel -eq $_ -or $rel.StartsWith("$_\") }) { return }
+                $dest = Join-Path $repo $rel
+                New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
+                try { Copy-Item -LiteralPath $_.FullName -Destination $dest -Force; $copied++ } catch { $log.AppendText("kept (in use): $rel`n") }
+            }
+            Remove-Item $zip, $unpack -Recurse -Force -ErrorAction SilentlyContinue
+            $log.AppendText("$copied files updated from GitHub.`n")
+            $global:localVersion = Read-Version (Get-Content (Join-Path $repo 'VERSION') -Raw)
+            $state.Precompiled = $false; Save-State
+            $title.Text = "Updated to Pelican $($localVersion.version). Building it..."; $title.Foreground = $green
+            $text.Text = 'Then precompile again (step 6): a new Pelican translates shaders differently.'
+            $btn.Visibility = 'Collapsed'
+            $buildBtn.IsEnabled = $true
+            $buildBtn.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+        } catch {
+            $title.Text = 'The update did not finish'; $title.Foreground = $red
+            $text.Text = "$($_.Exception.Message) Nothing was built; try again later."
+            $btn.IsEnabled = $true; $buildBtn.IsEnabled = $true; $ui.Next.IsEnabled = $true; $ui.Back.IsEnabled = $true
+            $bar.Visibility = 'Collapsed'
+        }
+    }.GetNewClosure())
+    $timer.Start()
+}
+
+# ---------------------------------------------------------------------------------------------------------------
 # Saved progress
 # ---------------------------------------------------------------------------------------------------------------
 $state = @{ Built = $false; GameDir = ''; Precompiled = $false }
@@ -481,6 +586,17 @@ function Page1 {
     [void]$ui.Body.Children.Add((New-Row @($getDlss)))
     [void]$ui.Body.Children.Add($log)
     [void](& $showDlss)
+    # Updates: Pelican's VERSION on GitHub against this folder's, and whether VIctory-NVIDIA moved on since.
+    $updPanel = New-Panel '20,16' '0,6,0,12'
+    $updStack = [Windows.Controls.StackPanel]::new()
+    $updTitle = New-Text 'Checking for updates...' 15 $dim 'SemiBold' '0,0,0,4'
+    $updText = New-Text '' 13 $dim 'Normal' '0,0,0,6'
+    $updBtn = New-Button 'Update Pelican' { Start-PelicanUpdate $updTitle $updText $updBtn $go $bar $log }.GetNewClosure() $true
+    $updBtn.Visibility = 'Collapsed'
+    [void]$updStack.Children.Add($updTitle); [void]$updStack.Children.Add($updText); [void]$updStack.Children.Add((New-Row @($updBtn) '0,4,0,0'))
+    $updPanel.Child = $updStack
+    [void]$ui.Body.Children.Insert(0, $updPanel)
+    Start-UpdateCheck $updTitle $updText $updBtn
 }
 
 function Page2 {
