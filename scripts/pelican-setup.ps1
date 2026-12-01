@@ -1,4 +1,4 @@
-# Pelican Setup: a window that walks through getting Pelican ready, one step at a time.
+﻿# Pelican Setup: a window that walks through getting Pelican ready, one step at a time.
 #   1. System check     what this PC has, and what is missing (Rust, the C++ build tools, Smart App Control)
 #   2. Install           builds Pelican (cargo build), its output shown as it goes
 #   3. Game folder       where your own dump of the game is (game_dir.txt, which the launcher reads)
@@ -7,7 +7,9 @@
 #   6. Precompile        every shader and pipeline made ahead (the launcher's own preload, with the same switches,
 #                        so the game finds them), with a progress bar, the time it took and an estimate of what is left
 #   7. Done              Play starts the game through the launcher (PLAY_FRAMEGEN.cmd)
-# Started by Pelican-Setup.cmd. Windows PowerShell 5.1, nothing to install: WPF is part of Windows.
+# Started by Pelican Setup.exe (or Pelican-Setup.cmd). Windows PowerShell 5.1, nothing to install: WPF is part of Windows.
+# Run in the global scope (`powershell -STA -Command ". '<this file>'"`): the buttons' handlers are closures, and a
+# closure sees the global scope, not a script's, so the window's state and functions live there.
 param()
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms
@@ -24,54 +26,163 @@ New-Item -ItemType Directory -Force $home_ | Out-Null
 [xml]$xaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Pelican Setup" Width="980" Height="680" MinWidth="860" MinHeight="600"
-        WindowStartupLocation="CenterScreen" Background="#101418" Foreground="#E8ECF0" FontFamily="Segoe UI">
+        Title="Pelican Setup" Width="1060" Height="720" MinWidth="920" MinHeight="640"
+        WindowStartupLocation="CenterScreen" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="CanResizeWithGrip" Foreground="#EDEFF3" FontFamily="Segoe UI Variable Text, Segoe UI">
   <Window.Resources>
+    <LinearGradientBrush x:Key="Sunset" StartPoint="0,0" EndPoint="1,1">
+      <GradientStop Color="#FFB347" Offset="0"/><GradientStop Color="#FF5F8A" Offset="0.55"/><GradientStop Color="#B46CFF" Offset="1"/>
+    </LinearGradientBrush>
     <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
     <Style x:Key="Btn" TargetType="Button">
-      <Setter Property="Background" Value="#2A3340"/><Setter Property="Foreground" Value="#E8ECF0"/>
-      <Setter Property="BorderBrush" Value="#3A4656"/><Setter Property="Padding" Value="16,7"/>
-      <Setter Property="Margin" Value="0,0,8,0"/><Setter Property="FontSize" Value="13"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Foreground" Value="#EDEFF3"/><Setter Property="Background" Value="#1F2530"/>
+      <Setter Property="BorderBrush" Value="#2E3644"/><Setter Property="FontSize" Value="13.5"/>
+      <Setter Property="Padding" Value="18,9"/><Setter Property="Margin" Value="0,0,10,0"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="B" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" CornerRadius="10" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#2A3240"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="B" Property="Background" Value="#171C24"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="B" Property="Opacity" Value="0.4"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
     <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource Btn}">
-      <Setter Property="Background" Value="#F2A33A"/><Setter Property="Foreground" Value="#14110C"/>
-      <Setter Property="BorderBrush" Value="#F2A33A"/><Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="#1A0F14"/><Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Grid>
+              <Border x:Name="Glow" CornerRadius="10" Background="{StaticResource Sunset}" Opacity="0.35" Margin="-2">
+                <Border.Effect><BlurEffect Radius="14"/></Border.Effect>
+              </Border>
+              <Border x:Name="B" CornerRadius="10" Background="{StaticResource Sunset}" Padding="{TemplateBinding Padding}">
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Glow" Property="Opacity" Value="0.7"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="B" Property="Opacity" Value="0.85"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="B" Property="Opacity" Value="0.35"/><Setter TargetName="Glow" Property="Opacity" Value="0"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Chrome" TargetType="Button">
+      <Setter Property="Foreground" Value="#9AA3B2"/><Setter Property="FontFamily" Value="Segoe MDL2 Assets"/><Setter Property="FontSize" Value="10"/>
+      <Setter Property="Width" Value="46"/><Setter Property="Height" Value="34"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="B" Background="Transparent" CornerRadius="8"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#2A3240"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="8"/><Setter Property="MinWidth" Value="8"/><Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollBar">
+            <Track x:Name="PART_Track" IsDirectionReversed="True">
+              <Track.Thumb>
+                <Thumb>
+                  <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb"><Border CornerRadius="4" Background="#2C3442" Margin="1,0"/></ControlTemplate>
+                  </Thumb.Template>
+                </Thumb>
+              </Track.Thumb>
+            </Track>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Bar" TargetType="ProgressBar">
+      <Setter Property="Height" Value="10"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ProgressBar">
+            <Grid>
+              <Border CornerRadius="5" Background="#1E2430"/>
+              <Border x:Name="PART_Track" CornerRadius="5"/>
+              <Border x:Name="PART_Indicator" CornerRadius="5" HorizontalAlignment="Left" Background="{StaticResource Sunset}"/>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
   </Window.Resources>
-  <Grid>
-    <Grid.ColumnDefinitions><ColumnDefinition Width="240"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-    <Border Grid.Column="0" Background="#0B0E11">
-      <StackPanel Margin="22,26,16,16">
-        <TextBlock Text="PELICAN" FontSize="28" FontWeight="Bold" Foreground="#F2A33A"/>
-        <TextBlock Text="Grand Theft Auto VI on PC" FontSize="12" Foreground="#8A96A3" Margin="0,2,0,26"/>
-        <StackPanel x:Name="Steps"/>
-      </StackPanel>
-    </Border>
-    <Grid Grid.Column="1" Margin="34,28,30,22">
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-      <StackPanel Grid.Row="0">
-        <TextBlock x:Name="Title" FontSize="24" FontWeight="SemiBold"/>
-        <TextBlock x:Name="Subtitle" FontSize="13" Foreground="#9AA6B2" Margin="0,6,0,16"/>
-      </StackPanel>
-      <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-        <StackPanel x:Name="Body"/>
-      </ScrollViewer>
-      <DockPanel Grid.Row="2" Margin="0,16,0,0" LastChildFill="False">
-        <Button x:Name="Back" Content="Back" Style="{StaticResource Btn}" DockPanel.Dock="Left"/>
-        <Button x:Name="Next" Content="Next" Style="{StaticResource Primary}" DockPanel.Dock="Right" Margin="0"/>
-      </DockPanel>
+  <Border CornerRadius="16" Background="#0E1117" BorderBrush="#232A36" BorderThickness="1" Margin="10">
+    <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="0" Opacity="0.6" Color="#000000"/></Border.Effect>
+    <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="270"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <Border x:Name="Rail" Grid.Column="0" CornerRadius="16,0,0,16">
+        <Border.Background>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#1E1230" Offset="0"/><GradientStop Color="#11131B" Offset="0.5"/><GradientStop Color="#0C0E13" Offset="1"/>
+          </LinearGradientBrush>
+        </Border.Background>
+        <Grid Margin="26,28,22,22">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <StackPanel>
+            <TextBlock Text="PELICAN" FontSize="36" FontWeight="Black" Foreground="{StaticResource Sunset}"/>
+            <TextBlock Text="GRAND THEFT AUTO VI  ·  PC" FontSize="11" FontWeight="SemiBold" Foreground="#8B93A3" Margin="3,0,0,36"/>
+          </StackPanel>
+          <StackPanel x:Name="Steps" Grid.Row="1"/>
+          <TextBlock Grid.Row="2" Text="Built on TrustNo1's VIctory-NVIDIA. No game files included." FontSize="11" Foreground="#5D6575"/>
+        </Grid>
+      </Border>
+      <Grid Grid.Column="1">
+        <Grid.RowDefinitions><RowDefinition Height="40"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <Border x:Name="TitleBar" Grid.Row="0" Background="Transparent" CornerRadius="0,16,0,0">
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,4,6,0">
+            <Button x:Name="Min" Style="{StaticResource Chrome}" Content="&#xE921;"/>
+            <Button x:Name="Close" Style="{StaticResource Chrome}" Content="&#xE8BB;"/>
+          </StackPanel>
+        </Border>
+        <StackPanel Grid.Row="1" Margin="42,0,42,20">
+          <TextBlock x:Name="Kicker" FontSize="12" FontWeight="Bold" Foreground="#FF8A6B"/>
+          <TextBlock x:Name="Title" FontSize="30" FontWeight="SemiBold" Margin="0,4,0,0"/>
+          <TextBlock x:Name="Subtitle" FontSize="14" Foreground="#9AA3B2" Margin="0,8,0,0" MaxWidth="660" HorizontalAlignment="Left"/>
+        </StackPanel>
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Margin="42,0,28,0" Padding="0,0,14,0">
+          <StackPanel x:Name="Body"/>
+        </ScrollViewer>
+        <Border Grid.Row="3" BorderBrush="#1C222C" BorderThickness="0,1,0,0" Padding="42,16,42,20">
+          <DockPanel LastChildFill="False">
+            <Button x:Name="Back" Content="Back" Style="{StaticResource Btn}" DockPanel.Dock="Left"/>
+            <Button x:Name="Next" Content="Next" Style="{StaticResource Primary}" DockPanel.Dock="Right" Margin="0" MinWidth="130"/>
+          </DockPanel>
+        </Border>
+      </Grid>
     </Grid>
-  </Grid>
+  </Border>
 </Window>
 '@
 $win = [Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($xaml))
 $ui = @{}
-foreach ($n in 'Steps', 'Title', 'Subtitle', 'Body', 'Back', 'Next') { $ui[$n] = $win.FindName($n) }
+foreach ($n in 'Steps', 'Kicker', 'Title', 'Subtitle', 'Body', 'Back', 'Next', 'TitleBar', 'Min', 'Close', 'Rail') { $ui[$n] = $win.FindName($n) }
+$ui.TitleBar.Add_MouseLeftButtonDown({ $win.DragMove() })
+$ui.Rail.Add_MouseLeftButtonDown({ $win.DragMove() })
+$ui.Min.Add_Click({ $win.WindowState = 'Minimized' })
+$ui.Close.Add_Click({ $win.Close() })
 
 $brush = { param($hex) [Windows.Media.BrushConverter]::new().ConvertFromString($hex) }
-$green = & $brush '#5BD08A'; $amber = & $brush '#F2C14E'; $red = & $brush '#F0686B'; $dim = & $brush '#8A96A3'
+$green = & $brush '#5EE0A0'; $amber = & $brush '#FFC163'; $red = & $brush '#FF6B7D'; $dim = & $brush '#9AA3B2'
+$sunset = $win.FindResource('Sunset')
 
-function New-Text([string]$Text, [double]$Size = 13, $Color = $null, [string]$Weight = 'Normal', [string]$Margin = '0,0,0,8') {
+function New-Text([string]$Text, [double]$Size = 13.5, $Color = $null, [string]$Weight = 'Normal', [string]$Margin = '0,0,0,8') {
     $t = [Windows.Controls.TextBlock]::new()
     $t.Text = $Text; $t.FontSize = $Size; $t.Margin = $Margin; $t.FontWeight = $Weight; $t.TextWrapping = 'Wrap'
     if ($Color) { $t.Foreground = $Color }
@@ -84,29 +195,53 @@ function New-Button([string]$Text, [scriptblock]$OnClick, [bool]$Primary = $fals
     $b.Add_Click($OnClick)
     $b
 }
-function New-Row([object[]]$Items, [string]$Margin = '0,4,0,12') {
+function New-Row([object[]]$Items, [string]$Margin = '0,6,0,14') {
     $p = [Windows.Controls.WrapPanel]::new(); $p.Margin = $Margin
     foreach ($i in $Items) { [void]$p.Children.Add($i) }
     $p
 }
-function New-Card([string]$Heading, [string]$Text, [string]$Command = '', [object[]]$Buttons = @()) {
+function New-Bar {
+    $b = [Windows.Controls.ProgressBar]::new(); $b.Style = $win.FindResource('Bar'); $b.Margin = '0,6,0,10'
+    $b
+}
+function New-Panel([string]$Padding = '20,16', [string]$Margin = '0,0,0,12') {
     $b = [Windows.Controls.Border]::new()
-    $b.Background = & $brush '#161C22'; $b.BorderBrush = & $brush '#263039'; $b.BorderThickness = '1'
-    $b.CornerRadius = '6'; $b.Padding = '16,12'; $b.Margin = '0,0,0,10'
-    $s = [Windows.Controls.StackPanel]::new()
-    [void]$s.Children.Add((New-Text $Heading 15 $null 'SemiBold' '0,0,0,4'))
-    [void]$s.Children.Add((New-Text $Text 13 $dim))
+    $b.Background = & $brush '#151A22'; $b.BorderBrush = & $brush '#222A36'; $b.BorderThickness = '1'
+    $b.CornerRadius = '14'; $b.Padding = $Padding; $b.Margin = $Margin
+    $b
+}
+# A glyph of Segoe MDL2 Assets in a round badge.
+function New-Badge([string]$Glyph, $Color, [double]$Size = 34) {
+    $b = [Windows.Controls.Border]::new()
+    $b.Width = $Size; $b.Height = $Size; $b.CornerRadius = [Windows.CornerRadius]::new($Size / 2)
+    $b.Background = & $brush '#1E2531'; $b.VerticalAlignment = 'Top'
+    $t = [Windows.Controls.TextBlock]::new()
+    $t.Text = $Glyph; $t.FontFamily = 'Segoe MDL2 Assets'; $t.FontSize = $Size * 0.42; $t.Foreground = $Color
+    $t.HorizontalAlignment = 'Center'; $t.VerticalAlignment = 'Center'
+    $b.Child = $t
+    $b
+}
+function New-Card([string]$Heading, [string]$Text, [string]$Command = '', [object[]]$Buttons = @(), [string]$Glyph = [string][char]0xE946) {
+    $b = New-Panel
+    $g = [Windows.Controls.Grid]::new()
+    foreach ($w in 52, 1) { $c = [Windows.Controls.ColumnDefinition]::new(); $c.Width = if ($w -eq 1) { [Windows.GridLength]::new(1, 'Star') } else { [Windows.GridLength]::new($w) }; $g.ColumnDefinitions.Add($c) }
+    [void]$g.Children.Add((New-Badge $Glyph (& $brush '#FF9A6B')))
+    $s = [Windows.Controls.StackPanel]::new(); [Windows.Controls.Grid]::SetColumn($s, 1)
+    [void]$s.Children.Add((New-Text $Heading 16 $null 'SemiBold' '0,4,0,6'))
+    [void]$s.Children.Add((New-Text $Text 13.5 $dim 'Normal' '0,0,0,10'))
     if ($Command) {
         $box = [Windows.Controls.TextBox]::new()
-        $box.Text = $Command; $box.IsReadOnly = $true; $box.FontFamily = 'Consolas'; $box.FontSize = 12
-        $box.Background = & $brush '#0B0E11'; $box.Foreground = & $brush '#CFE3FF'; $box.BorderThickness = '0'
-        $box.Padding = '8,6'; $box.TextWrapping = 'Wrap'; $box.Margin = '0,2,0,6'
-        [void]$s.Children.Add($box)
+        $box.Text = $Command; $box.IsReadOnly = $true; $box.FontFamily = 'Cascadia Mono, Consolas'; $box.FontSize = 12
+        $box.Background = & $brush '#0B0E13'; $box.Foreground = & $brush '#FFD3B0'; $box.BorderThickness = '0'
+        $box.Padding = '12,9'; $box.TextWrapping = 'Wrap'
+        $wrap = [Windows.Controls.Border]::new(); $wrap.CornerRadius = '10'; $wrap.Background = $box.Background; $wrap.Child = $box; $wrap.Margin = '0,0,0,10'
+        [void]$s.Children.Add($wrap)
         $copy = New-Button 'Copy command' { [Windows.Clipboard]::SetText($Command) }.GetNewClosure()
         $Buttons = @($copy) + $Buttons
     }
-    if ($Buttons.Count) { [void]$s.Children.Add((New-Row $Buttons '0,2,0,0')) }
-    $b.Child = $s
+    if ($Buttons.Count) { [void]$s.Children.Add((New-Row $Buttons '0,0,0,0')) }
+    [void]$g.Children.Add($s)
+    $b.Child = $g
     $b
 }
 
@@ -208,23 +343,46 @@ $pages = @(
     @{ Name = 'Done'; Title = 'Setup is finished'; Sub = 'Pelican is ready.' }
 )
 $current = 0
-$stepLabels = @()
+$stepItems = @()
 foreach ($i in 0..($pages.Count - 1)) {
-    $t = New-Text ("{0}   {1}" -f ($i + 1), $pages[$i].Name) 14 $dim 'Normal' '0,0,0,12'
-    [void]$ui.Steps.Children.Add($t); $stepLabels += $t
+    $row = [Windows.Controls.Grid]::new(); $row.Margin = '0,0,0,6'
+    foreach ($w in 40, 1) { $c = [Windows.Controls.ColumnDefinition]::new(); $c.Width = if ($w -eq 1) { [Windows.GridLength]::new(1, 'Star') } else { [Windows.GridLength]::new($w) }; $row.ColumnDefinitions.Add($c) }
+    $circle = [Windows.Controls.Border]::new(); $circle.Width = 28; $circle.Height = 28; $circle.CornerRadius = '14'
+    $circle.BorderThickness = '1.5'; $circle.VerticalAlignment = 'Center'; $circle.HorizontalAlignment = 'Left'
+    $num = [Windows.Controls.TextBlock]::new(); $num.HorizontalAlignment = 'Center'; $num.VerticalAlignment = 'Center'; $num.FontSize = 12; $num.FontWeight = 'SemiBold'
+    $circle.Child = $num
+    $label = New-Text $pages[$i].Name 14 $dim 'Normal' '0'; $label.VerticalAlignment = 'Center'
+    [Windows.Controls.Grid]::SetColumn($label, 1)
+    $pill = [Windows.Controls.Border]::new(); $pill.CornerRadius = '12'; $pill.Padding = '10,8'; $pill.Child = $row
+    [void]$row.Children.Add($circle); [void]$row.Children.Add($label)
+    [void]$ui.Steps.Children.Add($pill)
+    $stepItems += @{ Pill = $pill; Circle = $circle; Num = $num; Label = $label }
 }
 
 $precompile = @{ Running = $false; Began = $null; Step = 0; Done = 0; Total = 0; Bar = $null; Status = $null; Times = $null; Log = $null; Button = $null }
 
 function Show-Page([int]$i) {
     Stop-Job2
-    $script:current = $i
+    $global:current = $i
     $p = $pages[$i]
+    $ui.Kicker.Text = ('STEP {0} OF {1}' -f ($i + 1), $pages.Count)
     $ui.Title.Text = $p.Title; $ui.Subtitle.Text = $p.Sub
     $ui.Body.Children.Clear()
-    for ($k = 0; $k -lt $stepLabels.Count; $k++) {
-        $stepLabels[$k].Foreground = if ($k -eq $i) { & $brush '#F2A33A' } elseif ($k -lt $i) { $green } else { $dim }
-        $stepLabels[$k].FontWeight = if ($k -eq $i) { 'SemiBold' } else { 'Normal' }
+    for ($k = 0; $k -lt $stepItems.Count; $k++) {
+        $it = $stepItems[$k]
+        if ($k -lt $i) {
+            $it.Circle.Background = & $brush '#1D3B2E'; $it.Circle.BorderBrush = $green
+            $it.Num.Text = [string][char]0xE73E; $it.Num.FontFamily = 'Segoe MDL2 Assets'; $it.Num.Foreground = $green
+            $it.Label.Foreground = & $brush '#C9D0DA'; $it.Label.FontWeight = 'Normal'; $it.Pill.Background = $null
+        } elseif ($k -eq $i) {
+            $it.Circle.Background = $sunset; $it.Circle.BorderBrush = $sunset
+            $it.Num.Text = [string]($k + 1); $it.Num.FontFamily = 'Segoe UI'; $it.Num.Foreground = & $brush '#1A0F14'
+            $it.Label.Foreground = & $brush '#FFFFFF'; $it.Label.FontWeight = 'SemiBold'; $it.Pill.Background = & $brush '#1F1A2C'
+        } else {
+            $it.Circle.Background = $null; $it.Circle.BorderBrush = & $brush '#3A4252'
+            $it.Num.Text = [string]($k + 1); $it.Num.FontFamily = 'Segoe UI'; $it.Num.Foreground = $dim
+            $it.Label.Foreground = $dim; $it.Label.FontWeight = 'Normal'; $it.Pill.Background = $null
+        }
     }
     $ui.Back.IsEnabled = $i -gt 0
     $ui.Next.Content = if ($i -eq $pages.Count - 1) { 'Close' } else { 'Next' }
@@ -233,15 +391,23 @@ function Show-Page([int]$i) {
 }
 
 function Page0 {
-    $m = Get-Machine; $script:machine = $m
+    $m = Get-Machine; $global:machine = $m
+    $tiles = [Windows.Controls.Primitives.UniformGrid]::new(); $tiles.Columns = 2; $tiles.Margin = '0,0,0,6'
+    [void]$ui.Body.Children.Add($tiles)
     $line = { param($ok, $label, $value, $hint)
-        $g = [Windows.Controls.Grid]::new(); $g.Margin = '0,0,0,8'
-        foreach ($w in 26, 170, 1) { $c = [Windows.Controls.ColumnDefinition]::new(); $c.Width = if ($w -eq 1) { [Windows.GridLength]::new(1, 'Star') } else { [Windows.GridLength]::new($w) }; $g.ColumnDefinitions.Add($c) }
-        $mark = New-Text $(if ($ok -eq $true) { [char]0x2714 } elseif ($ok -eq $false) { [char]0x2716 } else { '!' }) 14 $(if ($ok -eq $true) { $green } elseif ($ok -eq $false) { $red } else { $amber }) 'Bold' '0'
-        $l = New-Text $label 13 $dim 'Normal' '0'; [Windows.Controls.Grid]::SetColumn($l, 1)
-        $v = New-Text $(if ($hint) { "$value  -  $hint" } else { $value }) 13 $null 'Normal' '0'; [Windows.Controls.Grid]::SetColumn($v, 2)
-        [void]$g.Children.Add($mark); [void]$g.Children.Add($l); [void]$g.Children.Add($v)
-        [void]$ui.Body.Children.Add($g)
+        $color = if ($ok -eq $true) { $green } elseif ($ok -eq $false) { $red } else { $amber }
+        $glyph = if ($ok -eq $true) { [char]0xE73E } elseif ($ok -eq $false) { [char]0xE711 } else { [char]0xE7BA }
+        $panel = New-Panel '16,14' '0,0,12,12'
+        $g = [Windows.Controls.Grid]::new()
+        foreach ($w in 48, 1) { $c = [Windows.Controls.ColumnDefinition]::new(); $c.Width = if ($w -eq 1) { [Windows.GridLength]::new(1, 'Star') } else { [Windows.GridLength]::new($w) }; $g.ColumnDefinitions.Add($c) }
+        [void]$g.Children.Add((New-Badge ([string]$glyph) $color 32))
+        $s2 = [Windows.Controls.StackPanel]::new(); [Windows.Controls.Grid]::SetColumn($s2, 1)
+        [void]$s2.Children.Add((New-Text $label.ToUpper() 11 $dim 'SemiBold' '0,0,0,2'))
+        [void]$s2.Children.Add((New-Text $value 14 $null 'SemiBold' '0,0,0,2'))
+        if ($hint) { [void]$s2.Children.Add((New-Text $hint 12 $color 'Normal' '0,2,0,0')) }
+        [void]$g.Children.Add($s2)
+        $panel.Child = $g
+        [void]$tiles.Children.Add($panel)
     }
     & $line $true 'Windows' $m.Os ''
     & $line $(if ($m.Cores -ge 8) { $true } elseif ($m.Cores -ge 6) { 'warn' } else { $false }) 'Processor' "$($m.Cpu) ($($m.Cores) cores, $($m.Threads) threads)" $(if ($m.Cores -lt 8) { 'the processor sets the frame rate: 8 cores or more do better' } else { '' })
@@ -261,13 +427,13 @@ function Page0 {
 }
 
 function Page1 {
-    $m = if ($script:machine) { $script:machine } else { Get-Machine }
+    $m = if ($global:machine) { $global:machine } else { Get-Machine }
     $status = New-Text $(if (Test-Path $exe) { "Pelican is built: $exe" } else { 'Pelican is not built yet.' }) 14 $(if (Test-Path $exe) { $green } else { $amber }) 'SemiBold'
     [void]$ui.Body.Children.Add($status)
-    $bar = [Windows.Controls.ProgressBar]::new(); $bar.Height = 8; $bar.Margin = '0,4,0,10'; $bar.Visibility = 'Collapsed'; $bar.IsIndeterminate = $true
+    $bar = New-Bar; $bar.Visibility = 'Collapsed'; $bar.IsIndeterminate = $true
     [void]$ui.Body.Children.Add($bar)
-    $log = [Windows.Controls.TextBox]::new(); $log.Height = 300; $log.IsReadOnly = $true; $log.FontFamily = 'Consolas'; $log.FontSize = 11
-    $log.Background = & $brush '#0B0E11'; $log.Foreground = & $brush '#9FB3C8'; $log.BorderThickness = '0'; $log.VerticalScrollBarVisibility = 'Auto'
+    $log = [Windows.Controls.TextBox]::new(); $log.Height = 260; $log.IsReadOnly = $true; $log.FontFamily = 'Cascadia Mono, Consolas'; $log.FontSize = 11
+    $log.Background = & $brush '#0B0E13'; $log.Foreground = & $brush '#9FB3C8'; $log.BorderThickness = '0'; $log.Padding = '12,10'; $log.VerticalScrollBarVisibility = 'Auto'
     $log.Visibility = 'Collapsed'
     $go = New-Button $(if (Test-Path $exe) { 'Build again (after an update)' } else { 'Build Pelican' }) {
         if (-not $m.Cargo) { [Windows.MessageBox]::Show('Rust is not installed (see System check).', 'Pelican'); return }
@@ -284,7 +450,7 @@ function Page1 {
             $bar.Visibility = 'Collapsed'; $go.IsEnabled = $true; $ui.Next.IsEnabled = $true
             if ($code -eq 0 -and (Test-Path $exe)) {
                 $status.Text = 'Pelican is built.'; $status.Foreground = $green; $state.Built = $true; Save-State
-                if ($script:fetchDlss) { & $script:fetchDlss }
+                if ($global:fetchDlss) { & $global:fetchDlss }
             } else { $status.Text = "The build stopped (code $code): the lines above say why."; $status.Foreground = $red }
         }.GetNewClosure()
     }.GetNewClosure() $true
@@ -309,7 +475,7 @@ function Page1 {
             if (-not (& $showDlss)) { $dlssStatus.Text = "The DLSS files did not arrive (code $code): the lines above say why. Get DLSS files tries again."; $dlssStatus.Foreground = $red }
         }.GetNewClosure()
     }.GetNewClosure()
-    $script:fetchDlss = { if (-not (& $showDlss)) { $getDlss.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent)) } }.GetNewClosure()
+    $global:fetchDlss = { if (-not (& $showDlss)) { $getDlss.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent)) } }.GetNewClosure()
     [void]$ui.Body.Children.Add((New-Row @($go)))
     [void]$ui.Body.Children.Add($dlssStatus)
     [void]$ui.Body.Children.Add((New-Row @($getDlss)))
@@ -345,12 +511,12 @@ function Page2 {
 function Page3 {
     $cache = Join-Path $home_ 'cache'
     $cards = @(
-        (New-Card 'Turn off Smart App Control (needed)' "Windows 11's Smart App Control blocks programs it has no reputation for, and a Pelican built on your PC has none: the game does not start. Turn it off in Windows Security > App & browser control > Smart App Control. Note: once off, Windows can only turn it on again by resetting the PC." '' @((New-Button 'Open Windows Security' { Start-Process 'windowsdefender://appbrowser' }))),
-        (New-Card 'Give the graphics card longer than 2 seconds' "When the card takes more than 2 seconds on one piece of work, Windows resets it and the game closes (a 'device removed' crash). 10 seconds turns those rare moments into a short freeze. In an administrator PowerShell window, then restart the PC:" 'New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers" -Name TdrDelay -PropertyType DWord -Value 10 -Force'),
-        (New-Card 'Let Windows Defender skip the shader cache' "Every shader the game needs is read from Pelican's cache; Defender scans each file on its first read (7-80 ms each, about 240 per session, most where a cutscene starts). Excluding the cache folder removes those stalls. In an administrator PowerShell window:" "Add-MpPreference -ExclusionPath '$cache'"),
-        (New-Card 'A large page file (16 GB of RAM)' 'The game commits 20-23 GB of memory. With 16 GB of RAM, Windows needs a page file of at least 32 GB on your fastest SSD, or the game can run out of memory. System > About > Advanced system settings > Performance > Advanced > Virtual memory.' '' @((New-Button 'Open Performance options' { Start-Process 'SystemPropertiesPerformance.exe' }))),
-        (New-Card 'Close what you do not need' 'The frame rate is set by the processor: browsers, Discord, overlays, recording and RGB tools all take time from it. Close them before you play.'),
-        (New-Card 'A current NVIDIA driver' 'Pelican uses DLSS and frame generation through NVIDIA Streamline: keep the driver current (the NVIDIA app or nvidia.com).' '' @((New-Button 'Open nvidia.com drivers' { Start-Process 'https://www.nvidia.com/Download/index.aspx' })))
+        (New-Card 'Turn off Smart App Control (needed)' "Windows 11's Smart App Control blocks programs it has no reputation for, and a Pelican built on your PC has none: the game does not start. Turn it off in Windows Security > App & browser control > Smart App Control. Note: once off, Windows can only turn it on again by resetting the PC." '' @((New-Button 'Open Windows Security' { Start-Process 'windowsdefender://appbrowser' })) ([string][char]0xE83D)),
+        (New-Card 'Give the graphics card longer than 2 seconds' "When the card takes more than 2 seconds on one piece of work, Windows resets it and the game closes (a 'device removed' crash). 10 seconds turns those rare moments into a short freeze. In an administrator PowerShell window, then restart the PC:" 'New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers" -Name TdrDelay -PropertyType DWord -Value 10 -Force' @() ([string][char]0xE7F4)),
+        (New-Card 'Let Windows Defender skip the shader cache' "Every shader the game needs is read from Pelican's cache; Defender scans each file on its first read (7-80 ms each, about 240 per session, most where a cutscene starts). Excluding the cache folder removes those stalls. In an administrator PowerShell window:" "Add-MpPreference -ExclusionPath '$cache'" @() ([string][char]0xEA18)),
+        (New-Card 'A large page file (16 GB of RAM)' 'The game commits 20-23 GB of memory. With 16 GB of RAM, Windows needs a page file of at least 32 GB on your fastest SSD, or the game can run out of memory. System > About > Advanced system settings > Performance > Advanced > Virtual memory.' '' @((New-Button 'Open Performance options' { Start-Process 'SystemPropertiesPerformance.exe' })) ([string][char]0xE950)),
+        (New-Card 'Close what you do not need' 'The frame rate is set by the processor: browsers, Discord, overlays, recording and RGB tools all take time from it. Close them before you play.' '' @() ([string][char]0xE8BB)),
+        (New-Card 'A current NVIDIA driver' 'Pelican uses DLSS and frame generation through NVIDIA Streamline: keep the driver current (the NVIDIA app or nvidia.com).' '' @((New-Button 'Open nvidia.com drivers' { Start-Process 'https://www.nvidia.com/Download/index.aspx' })) ([string][char]0xE895))
     )
     foreach ($c in $cards) { [void]$ui.Body.Children.Add($c) }
 }
@@ -376,8 +542,8 @@ function Page4 {
     }
     [void]$ui.Body.Children.Add($grid)
     [void]$ui.Body.Children.Add((New-Text 'What sets the frame rate: one processor thread prepares every frame for the card (about 45-50 ms on a 5600X), most of it copying what the game changed in memory to the card. A faster processor with more cache raises the frame rate most; a faster card changes little. Frame generation (2x-4x, RTX 40/50) multiplies what you see, not how fast the game answers.' 13 $dim))
-    if ($script:machine) {
-        $m = $script:machine
+    if ($global:machine) {
+        $m = $global:machine
         $verdict = if ($m.Cores -ge 6 -and $m.RamGb -ge 16 -and $m.Rtx -and $m.VramGb -ge 8) { 'This PC meets the minimum.' } else { 'This PC is below the minimum in at least one part (see System check): Pelican may run, slowly.' }
         [void]$ui.Body.Children.Add((New-Text $verdict 14 $(if ($verdict -like 'This PC meets*') { $green } else { $amber }) 'SemiBold' '0,10,0,0'))
     }
@@ -386,8 +552,7 @@ function Page4 {
 function Page5 {
     $p = $precompile
     $p.Status = New-Text $(if ($state.Precompiled) { 'Precompiled already. Again after an update of Pelican or of the graphics driver.' } else { 'Not done yet. It takes 8-20 minutes (the processor above all); it can be stopped and goes on where it was.' }) 14 $(if ($state.Precompiled) { $green } else { $null }) 'SemiBold'
-    $p.Bar = [Windows.Controls.ProgressBar]::new(); $p.Bar.Height = 14; $p.Bar.Maximum = 1000; $p.Bar.Margin = '0,8,0,8'
-    $p.Bar.Foreground = & $brush '#F2A33A'; $p.Bar.Background = & $brush '#1C232B'; $p.Bar.BorderThickness = '0'
+    $p.Bar = New-Bar; $p.Bar.Height = 14; $p.Bar.Maximum = 1000
     $p.Times = New-Text '' 13 $dim
     $p.Log = New-Text '' 12 $dim 'Normal' '0,8,0,0'; $p.Log.FontFamily = 'Consolas'
     $stages = @('Shaders translated', 'Pipelines made', 'Stored for loading')
@@ -442,28 +607,66 @@ function Page5 {
             $p.Began = $null
         }.GetNewClosure()
     }.GetNewClosure() $true
-    [void]$ui.Body.Children.Add($p.Status)
-    [void]$ui.Body.Children.Add($p.Bar)
-    [void]$ui.Body.Children.Add($p.Times)
-    [void]$ui.Body.Children.Add((New-Row @($p.Button)))
+    $card = New-Panel '24,20' '0,0,0,14'
+    $inner = [Windows.Controls.StackPanel]::new()
+    [void]$inner.Children.Add($p.Status)
+    $chips = [Windows.Controls.WrapPanel]::new(); $chips.Margin = '0,6,0,8'
+    foreach ($k in 0..2) {
+        $chip = [Windows.Controls.Border]::new(); $chip.CornerRadius = '12'; $chip.Padding = '12,5'; $chip.Margin = '0,0,8,0'
+        $chip.Background = & $brush '#1E2430'
+        $chip.Child = New-Text ('{0}. {1}' -f ($k + 1), $stages[$k]) 12 $dim 'SemiBold' '0'
+        [void]$chips.Children.Add($chip)
+    }
+    [void]$inner.Children.Add($chips)
+    [void]$inner.Children.Add($p.Bar)
+    [void]$inner.Children.Add($p.Times)
+    [void]$inner.Children.Add((New-Row @($p.Button) '0,10,0,0'))
+    $card.Child = $inner
+    [void]$ui.Body.Children.Add($card)
+    $p.Log.Margin = '4,0,0,0'
     [void]$ui.Body.Children.Add($p.Log)
+    [void]$ui.Body.Children.Add((New-Text 'Pelican makes every shader the game has (step 1), then the pipelines the game uses (step 2), and stores those it needs while loading where it loads them from (step 3). What is done is kept: stopped, it goes on where it was.' 12.5 $dim 'Normal' '4,14,0,0'))
 }
 
 function Page6 {
     [void]$ui.Body.Children.Add((New-Text 'Pelican starts your game with DLSS and frame generation, the settings measured for a 6-core PC. In the game, F1 opens Pelican''s settings menu (DLSS, frame generation and more); what it saves is used at every start.' 14))
-    $modes = [Windows.Controls.ComboBox]::new(); $modes.Width = 420; $modes.Margin = '0,6,0,12'; $modes.HorizontalAlignment = 'Left'
-    foreach ($m in 'Series X, 1440p, DLSS Quality, frame generation (recommended)', 'Series X, 1440p, DLSS Quality, no frame generation', 'Series S, DLSS Quality, frame generation (faster, softer)', 'Series X, 1440p, DLSS Performance, frame generation') { [void]$modes.Items.Add($m) }
-    $modes.SelectedIndex = 0
-    [void]$ui.Body.Children.Add((New-Text 'Start with:' 13 $dim 'Normal' '0,8,0,0'))
-    [void]$ui.Body.Children.Add($modes)
+    $global:mode = 1
+    $choices = @(
+        @(1, 'Recommended', 'Series X, 1440p, DLSS Quality, frame generation'),
+        @(4, 'More frames', 'Series X, 1440p, DLSS Performance, frame generation'),
+        @(2, 'No frame generation', 'Series X, 1440p, DLSS Quality: lowest latency'),
+        @(3, 'Series S', 'Lighter scenes, softer picture, frame generation')
+    )
+    $grid = [Windows.Controls.Primitives.UniformGrid]::new(); $grid.Columns = 2; $grid.Margin = '0,8,0,8'
+    $tilesList = @()
+    foreach ($c in $choices) {
+        $t = New-Panel '18,14' '0,0,12,12'; $t.Cursor = 'Hand'; $t.Tag = $c[0]
+        $st = [Windows.Controls.StackPanel]::new()
+        [void]$st.Children.Add((New-Text $c[1] 15 $null 'SemiBold' '0,0,0,4'))
+        [void]$st.Children.Add((New-Text $c[2] 12.5 $dim 'Normal' '0'))
+        $t.Child = $st
+        [void]$grid.Children.Add($t); $tilesList += $t
+    }
+    $paint = {
+        foreach ($t in $tilesList) {
+            if ($t.Tag -eq $global:mode) { $t.BorderBrush = $sunset; $t.BorderThickness = '2'; $t.Background = & $brush '#1D1826' }
+            else { $t.BorderBrush = & $brush '#222A36'; $t.BorderThickness = '1'; $t.Background = & $brush '#151A22' }
+        }
+    }.GetNewClosure()
+    foreach ($t in $tilesList) {
+        $t.Add_MouseLeftButtonUp({ param($sender, $e) $global:mode = $sender.Tag; & $paint }.GetNewClosure())
+    }
+    & $paint
+    [void]$ui.Body.Children.Add((New-Text 'START WITH' 11 $dim 'SemiBold' '2,10,0,0'))
+    [void]$ui.Body.Children.Add($grid)
     $play = New-Button '  Play  ' {
-        $mode = $modes.SelectedIndex + 1
+        $mode = $global:mode
         Start-Process powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repo 'scripts\play-gta6-framegen.ps1'), '-Mode', $mode) -WorkingDirectory $repo
         $win.Close()
     }.GetNewClosure() $true
-    $play.FontSize = 18; $play.Padding = '28,10'
+    $play.FontSize = 18; $play.Padding = '48,12'
     [void]$ui.Body.Children.Add((New-Row @($play)))
-    [void]$ui.Body.Children.Add((New-Text 'Later you can start the game with PLAY_FRAMEGEN.cmd in the Pelican folder, or run this setup again (Pelican-Setup.cmd) after an update.' 12 $dim 'Normal' '0,12,0,0'))
+    [void]$ui.Body.Children.Add((New-Text 'From now on, Pelican.exe in the Pelican folder starts the game. Run Pelican Setup.exe again after an update of Pelican or of the graphics driver.' 12 $dim 'Normal' '0,12,0,0'))
 }
 
 $ui.Back.Add_Click({ if ($current -gt 0) { Show-Page ($current - 1) } })

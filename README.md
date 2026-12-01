@@ -14,7 +14,7 @@ affiliated with or endorsed by the game's developer or publisher. Licence: GPL-3
 ## Getting started
 
 1. Download this repository (Code > Download ZIP, or `git clone`), and unpack it somewhere with 40 GB free.
-2. Double-click **`Pelican-Setup.cmd`**. The setup window walks you through everything:
+2. Double-click **`Pelican Setup.exe`**. The setup window walks you through everything:
    - **System check**: what your PC has, and what is missing (Rust, the C++ build tools, Smart App Control).
    - **Install**: builds Pelican on your PC, then fetches NVIDIA's DLSS and frame generation files from NVIDIA
      directly. Nothing to look for yourself.
@@ -23,11 +23,15 @@ affiliated with or endorsed by the game's developer or publisher. Licence: GPL-3
      the GPU timeout, a Defender exclusion for the shader cache, the page file, the driver.
    - **Requirements**: the minimum and recommended PC, from the measurements below.
    - **Precompile**: every shader and pipeline made ahead (8-20 minutes), with a progress bar and the time left.
-   - **Play**: starts the game. Later, `PLAY_FRAMEGEN.cmd` starts it directly; F1 in the game opens the settings.
+   - **Play**: starts the game. From then on, **`Pelican.exe`** starts it (or the setup, if something is missing);
+     F1 in the game opens the settings.
 
 ## What Pelican changes
 
-- **`Pelican-Setup.cmd`**: the guided setup above.
+- **`Pelican Setup.exe`** and **`Pelican.exe`**: the guided setup above, and the game's starter. Both are tiny
+  programs that only start the scripts beside them; their source is `tools/pelican-launcher/PelicanLauncher.cs`, built
+  by `tools/pelican-launcher/build.cmd` with the C# compiler that comes with Windows.
+- Windows may say it protected your PC the first time (SmartScreen: the programs are not signed): More info, Run anyway.
 - **Shader read-ahead**: the shader cache entries a session used are read in the background at the next start, so
   a cutscene or a new area does not stall on reading them (`VICTORY_SHADER_READ_AHEAD=0` turns it off).
 - The window says **Pelican: Grand Theft Auto VI** (with the frame rate after it) instead of VIctory-NVIDIA.
