@@ -1858,16 +1858,14 @@ extern "system" fn copy_texture_region(
             assert!(size_of::<CopyLocation>() == size_of::<D3D12_TEXTURE_COPY_LOCATION>());
         // SAFETY: an open list; both locations in the host's layout, naming
         // live resources; the box is the title's (same layout).
-        unsafe {
-            list.list.CopyTextureRegion(
-                (&raw const to_location).cast(),
-                x,
-                y,
-                z,
-                (&raw const from).cast(),
-                host_box,
-            )
-        };
+        crate::copycheck::copy_region(
+            &list.list,
+            (&raw const to_location).cast(),
+            [x, y, z],
+            (&raw const from).cast(),
+            host_box,
+            "title copy",
+        );
         // Views placed over the destination before this copy have resources
         // of their own (`crate::resource::placed_twins`): they get the copy too.
         let dst_levels = crate::resource::texture_memory(dst.resource).map_or(1, |(_, d)| {
@@ -1906,16 +1904,14 @@ extern "system" fn copy_texture_region(
             location.footprint.offset = u64::from(host_sub);
             // SAFETY: as above; the twin's subresource is as large as the
             // destination's (`crate::resource::host_target`).
-            unsafe {
-                list.list.CopyTextureRegion(
-                    (&raw const location).cast(),
-                    x,
-                    y,
-                    z,
-                    (&raw const from).cast(),
-                    host_box,
-                )
-            };
+            crate::copycheck::copy_region(
+                &list.list,
+                (&raw const location).cast(),
+                [x, y, z],
+                (&raw const from).cast(),
+                host_box,
+                "title copy into a twin",
+            );
         }
         #[cfg(feature = "diagnostics")]
         {

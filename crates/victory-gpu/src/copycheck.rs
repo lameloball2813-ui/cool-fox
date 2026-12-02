@@ -117,3 +117,100 @@ pub(crate) fn copy(
     // SAFETY: an open list; both locations name live resources (the caller's promise, as before).
     unsafe { list.CopyTextureRegion(to, 0, 0, 0, from, None) };
 }
+
+/// The width, height and depth `loc` covers as a copy's source or destination: a placed footprint's, or the subresource's
+/// (its footprint, block-aligned as D3D12 takes it). None: no such subresource, or nothing to tell.
+fn extent(loc: &D3D12_TEXTURE_COPY_LOCATION) -> Result<Option<[u32; 3]>, String> {
+    match loc.Type {
+        D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT => {
+            // SAFETY: the union member the type names.
+            let f = unsafe { loc.Anonymous.PlacedFootprint }.Footprint;
+            Ok(Some([f.Width, f.Height, f.Depth]))
+        }
+        D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX => {
+            let Some(res) = resource(loc) else { return Ok(None) };
+            // SAFETY: the union member the type names.
+            let sub = unsafe { loc.Anonymous.SubresourceIndex };
+            match layout(res, sub) {
+                Some(l) => Ok(Some([l.Footprint.Width, l.Footprint.Height, l.Footprint.Depth])),
+                None => {
+                    // SAFETY: a live resource.
+                    let d = unsafe { res.GetDesc() };
+                    if d.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER {
+                        return Ok(None);
+                    }
+                    Err(format!(
+                        "subresource {sub} of a {}x{}x{} texture with {} levels (format {}) that has no such subresource",
+                        d.Width, d.Height, d.DepthOrArraySize, d.MipLevels, d.Format.0
+                    ))
+                }
+            }
+        }
+        _ => Ok(None),
+    }
+}
+
+/// Why `CopyTextureRegion(to, x, y, z, from, area)` would be refused: a region past the destination or the source.
+fn region_refusal(
+    to: &D3D12_TEXTURE_COPY_LOCATION,
+    [x, y, z]: [u32; 3],
+    from: &D3D12_TEXTURE_COPY_LOCATION,
+    area: Option<&D3D12_BOX>,
+) -> Option<String> {
+    let dest = match extent(to) { Ok(Some(e)) => e, Ok(None) => return None, Err(why) => return Some(why) };
+    let src = match extent(from) { Ok(Some(e)) => e, Ok(None) => return None, Err(why) => return Some(format!("source {why}")) };
+    // Whole 4x4 blocks: a block-compressed level smaller than a block takes a whole block (lenient for others).
+    let up = |e: [u32; 3]| [e[0].next_multiple_of(4), e[1].next_multiple_of(4), e[2]];
+    let (dest, src) = (up(dest), up(src));
+    let size = match area {
+        Some(b) => {
+            if b.right <= b.left || b.bottom <= b.top || b.back <= b.front {
+                return Some(format!("an empty box {b:?}"));
+            }
+            if b.right > src[0] || b.bottom > src[1] || b.back > src[2] {
+                return Some(format!("a box {b:?} past its {}x{}x{} source", src[0], src[1], src[2]));
+            }
+            [b.right - b.left, b.bottom - b.top, b.back - b.front]
+        }
+        None => src,
+    };
+    let end = [u64::from(x) + u64::from(size[0]), u64::from(y) + u64::from(size[1]), u64::from(z) + u64::from(size[2])];
+    if end[0] > u64::from(dest[0]) || end[1] > u64::from(dest[1]) || end[2] > u64::from(dest[2]) {
+        return Some(format!(
+            "a {}x{}x{} region at {x},{y},{z} past its {}x{}x{} destination",
+            size[0], size[1], size[2], dest[0], dest[1], dest[2]
+        ));
+    }
+    None
+}
+
+/// [`copy`] with the destination offset and source box of the title's own copies: records
+/// `CopyTextureRegion(to, x, y, z, from, area)` when D3D12 would take it, otherwise leaves it out and says so.
+pub(crate) fn copy_region(
+    list: &ID3D12GraphicsCommandList,
+    to: *const D3D12_TEXTURE_COPY_LOCATION,
+    at: [u32; 3],
+    from: *const D3D12_TEXTURE_COPY_LOCATION,
+    area: Option<*const D3D12_BOX>,
+    place: &'static str,
+) {
+    if on() {
+        CHECKED.fetch_add(1, Ordering::Relaxed);
+        // SAFETY: the caller's locations and box, alive for the call.
+        let why = unsafe { region_refusal(&*to, at, &*from, area.and_then(|b| b.as_ref())) };
+        if let Some(why) = why {
+            let n = LEFT_OUT.fetch_add(1, Ordering::Relaxed) + 1;
+            if n <= 5 || n.is_multiple_of(1000) {
+                tracing::warn!(
+                    place,
+                    left_out = n,
+                    checked = CHECKED.load(Ordering::Relaxed),
+                    "a texture copy D3D12 would refuse was left out (it would end the list: 'did not close'): {why}"
+                );
+            }
+            return;
+        }
+    }
+    // SAFETY: an open list; the caller's locations name live resources (as before).
+    unsafe { list.CopyTextureRegion(to, at[0], at[1], at[2], from, area) };
+}
